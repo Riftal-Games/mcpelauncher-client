@@ -465,6 +465,10 @@ void JniSupport::waitForGameExit() {
 
 void JniSupport::requestExitGame() {
     std::unique_lock<std::mutex> lock(gameExitMutex);
+    // The game answers the stop callbacks by finishing its activity, which asks again. A second round of
+    // callbacks would reach an activity that is already destroyed.
+    if(gameExitVal)
+        return;
     gameExitVal = true;
     gameExitCond.notify_all();
     std::thread([this]() {
