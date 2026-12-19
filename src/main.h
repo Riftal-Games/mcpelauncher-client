@@ -8,6 +8,7 @@ struct LauncherOptions {
     int windowWidth, windowHeight;
     bool useStdinImport;
     bool emulateTouch;
+    bool showMenubar;
     GraphicsApi graphicsApi;
     std::string importFilePath;
     std::string sendUri;

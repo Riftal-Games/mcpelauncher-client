@@ -19,6 +19,7 @@
 #include <sstream>
 #include "window_callbacks.h"
 #include "core_patches.h"
+#include "main.h"
 #include <mutex>
 #include <mcpelauncher/linker.h>
 
@@ -613,7 +614,7 @@ void ImGuiUIDrawFrame(GameWindow* window) {
         ImGui::SetNextFrameWantCaptureKeyboard(true);
     }
     static bool lastwantfocusnextframe = false;
-    if(Settings::enable_menubar && showMenuBar && (autoShowMenubar || wantfocusnextframe) && ImGui::BeginMainMenuBar())
+    if(options.showMenubar && Settings::enable_menubar && showMenuBar && (autoShowMenubar || wantfocusnextframe) && ImGui::BeginMainMenuBar())
 
     {
         menuFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);

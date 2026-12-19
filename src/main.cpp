@@ -166,6 +166,7 @@ int main(int argc, char* argv[]) {
     argparser::arg<bool> resetSettings(p, "--reset-settings", "-gs", "Save the default Settings", false);
     argparser::arg<bool> freeOnly(p, "--free-only", "-f", "Only allow starting free versions", false);
     argparser::arg<bool> emulateTouch(p, "--emulate-touch", "-et", "Emulate touch with mouse", false);
+    argparser::arg<bool> showMenubar(p, "--menubar", "-mb", "Show the launcher's in-window menu bar (for developers)", false);
     argparser::arg<std::vector<std::string>> mods(p, "--mods", "-m", "Additional directories to load mods from split by ','");
 
     if(!p.parse(argc, (const char**)argv))
@@ -182,6 +183,7 @@ int main(int argc, char* argv[]) {
     options.graphicsApi = forceEgl.get() ? GraphicsApi::OPENGL_ES2 : GraphicsApi::OPENGL;
     options.useStdinImport = stdinImpt;
     options.emulateTouch = emulateTouch;
+    options.showMenubar = showMenubar;
     std::vector<std::string> modDirs;
     for(auto&& m : mods.get()) {
         for(size_t i = 0; i < m.length();) {
