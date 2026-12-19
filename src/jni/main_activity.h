@@ -281,6 +281,12 @@ public:
         return 1024LL * 1024LL * 1024LL * 1024LL;
     }
 
+    // Not smaller than the usable space above. Without this method the game is told the disk holds 0 bytes
+    // and refuses to save a world.
+    FakeJni::JLong getTotalSpace(std::shared_ptr<FakeJni::JString> str) {
+        return 2LL * 1024LL * 1024LL * 1024LL * 1024LL;
+    }
+
     FakeJni::JInt getCaretPosition();
 
     void lockCursor();
