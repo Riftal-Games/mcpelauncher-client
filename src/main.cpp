@@ -38,6 +38,7 @@
 #include "symbols.h"
 #include "core_patches.h"
 #include "thread_mover.h"
+#include "quit_signal.h"
 #include <FileUtil.h>
 #include <properties/property.h>
 #include <fstream>
@@ -138,6 +139,7 @@ int main(int argc, char* argv[]) {
     }
 
     CrashHandler::registerCrashHandler();
+    QuitSignal::install();
     MinecraftUtils::workaroundLocaleBug();
 
     argparser::arg_parser p;

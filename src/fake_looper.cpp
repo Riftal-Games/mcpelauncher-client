@@ -5,6 +5,7 @@
 #include "gl_core_patch.h"
 #include "core_patches.h"
 #include "fake_egl.h"
+#include "quit_signal.h"
 
 #include <sys/poll.h>
 
@@ -124,6 +125,13 @@ void FakeLooper::attachInputQueue(int ident, ALooper_callbackFunc callback, void
 }
 
 int FakeLooper::pollAll(int timeoutMillis, int *outFd, int *outEvents, void **outData) {
+    if(QuitSignal::takeRequest()) {
+        Log::info("Launcher", "SIGTERM: asking the game to quit");
+        // Runs the activity's pause, stop and destroy callbacks on its own thread, which needs this looper to
+        // keep turning. The game saves, its main function returns and the client exits 0.
+        jniSupport->requestExitGame();
+    }
+
     if(associatedWindowCallbacks != nullptr) {
         associatedWindowCallbacks->startSendEvents();
         if(textInput != jniSupport->getTextInputHandler().isEnabled()) {
