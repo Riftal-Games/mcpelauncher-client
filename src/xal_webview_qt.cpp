@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <cstring>
 #include <errno.h>
+#include <poll.h>
 #include <game_window_manager.h>
 #include "util.h"
 
@@ -23,7 +24,7 @@ std::string XalWebViewQt::findWebView() {
 }
 
 std::string XalWebViewQt::exec_get_stdout(std::string path, std::string title, std::string description) {
-    char ret[1024];
+    char ret[4096];
 
     int pipes[3][2];
     static const int PIPE_STDOUT = 0;
@@ -60,11 +61,33 @@ std::string XalWebViewQt::exec_get_stdout(std::string path, std::string title, s
 
         std::string outputStdOut;
         std::string outputStdErr;
-        ssize_t r;
-        if((r = read(pipes[PIPE_STDOUT][PIPE_READ], ret, 1024)) > 0)
-            outputStdOut += std::string(ret, (size_t)r);
-        if((r = read(pipes[PIPE_STDERR][PIPE_READ], ret, 1024)) > 0)
-            outputStdErr += std::string(ret, (size_t)r);
+        // Both pipes are drained together until the child closes them. The result can be longer than one read
+        // returns, and a child that fills the stderr pipe would never finish if stdout were read to its end first.
+        struct pollfd fds[2] = {
+            {pipes[PIPE_STDOUT][PIPE_READ], POLLIN, 0},
+            {pipes[PIPE_STDERR][PIPE_READ], POLLIN, 0},
+        };
+        std::string* outputs[2] = {&outputStdOut, &outputStdErr};
+        int open_fds = 2;
+        while(open_fds > 0) {
+            if(poll(fds, 2, -1) < 0) {
+                if(errno == EINTR)
+                    continue;
+                break;
+            }
+            for(int i = 0; i < 2; i++) {
+                if(fds[i].fd < 0 || fds[i].revents == 0)
+                    continue;
+                ssize_t r = read(fds[i].fd, ret, sizeof(ret));
+                if(r > 0) {
+                    outputs[i]->append(ret, (size_t)r);
+                } else if(r == 0 || errno != EINTR) {
+                    // poll skips a negative descriptor, so a finished pipe is no longer waited for.
+                    fds[i].fd = -1;
+                    open_fds--;
+                }
+            }
+        }
 
         close(pipes[PIPE_STDOUT][PIPE_READ]);
         close(pipes[PIPE_STDERR][PIPE_READ]);
