@@ -636,7 +636,19 @@ Hardware	: Qualcomm Technologies, Inc MSM8998
     Log::info("Launcher", "Initializing JNI");
 
     FakeLooper::setJniSupport(&support);
+    // Releases that ship libHttpClient as its own library also ship a PlayFab library with a second copy of the
+    // same JNI entry points, listed earlier in the game's dependencies. The Java HTTP classes belong to the
+    // game's libHttpClient, so its entry points must win or no HTTP call made through it ever completes.
+    // Only a copy the game itself loaded counts. The linker takes bionic's flag values, and bionic's RTLD_NOLOAD
+    // is not the host's on macOS.
+    constexpr int bionicNoLoad = 0x4;
+    static void* httpClientLib = linker::dlopen("libHttpClient.Android.so", bionicNoLoad);
     support.registerMinecraftNatives(+[](const char* sym) {
+        if(httpClientLib != nullptr && strncmp(sym, "Java_com_xbox_httpclient_", 25) == 0) {
+            if(void* own = linker::dlsym(httpClientLib, sym)) {
+                return own;
+            }
+        }
         return linker::dlsym(handle, sym);
     });
     auto na = (ANativeActivity_createFunc*)linker::dlsym(handle, "ANativeActivity_onCreate");
