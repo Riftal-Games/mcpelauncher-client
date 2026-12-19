@@ -1,9 +1,10 @@
 #include "quit_signal.h"
 
+#include <atomic>
 #include <signal.h>
 
 static volatile sig_atomic_t quitRequested = 0;
-static bool quitTaken = false;
+static std::atomic<bool> quitTaken{false};
 
 void QuitSignal::install() {
     struct sigaction act = {};
@@ -15,8 +16,5 @@ void QuitSignal::install() {
 }
 
 bool QuitSignal::takeRequest() {
-    if(quitTaken || !quitRequested)
-        return false;
-    quitTaken = true;
-    return true;
+    return quitRequested && !quitTaken.exchange(true);
 }
