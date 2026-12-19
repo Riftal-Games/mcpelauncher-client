@@ -575,10 +575,16 @@ Hardware	: Qualcomm Technologies, Inc MSM8998
     }
     if(webrtcdebug.get()) {
         void (*LogToDebug)(int servity) = (decltype(LogToDebug))linker::dlsym(handle, "_ZN3rtc10LogMessage10LogToDebugENS_15LoggingSeverityE");
+        if(!LogToDebug) {
+            LogToDebug = (decltype(LogToDebug))linker::dlsym(handle, "_ZN6webrtc10LogMessage10LogToDebugENS_15LoggingSeverityE");
+        }
         if(LogToDebug) {
             LogToDebug(0);
         }
         void (*SetLogToStderr)(bool on) = (decltype(SetLogToStderr))linker::dlsym(handle, "_ZN3rtc10LogMessage14SetLogToStderrEb");
+        if(!SetLogToStderr) {
+            SetLogToStderr = (decltype(SetLogToStderr))linker::dlsym(handle, "_ZN6webrtc10LogMessage14SetLogToStderrEb");
+        }
         if(SetLogToStderr) {
             SetLogToStderr(true);
         }
