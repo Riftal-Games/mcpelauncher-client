@@ -5,8 +5,11 @@
 #include <game_window_manager.h>
 #include <log.h>
 #include <mcpelauncher/path_helper.h>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include "settings.h"
 #include "util.h"
 #ifdef USE_IMGUI
@@ -79,7 +82,19 @@ void WindowCallbacks::setCursorLocked(bool locked) {
 }
 
 void WindowCallbacks::onClose() {
-    _Exit(0);
+    static std::atomic<bool> closeRequested{false};
+    if(closeRequested.exchange(true))
+        return;
+    Log::info("Launcher", "Window close: asking the game to quit");
+    // Only hands the activity's pause, stop and destroy callbacks to a thread of their own, so it is safe inside
+    // the window system's event dispatch. The game saves, its main function returns and the client exits 0.
+    jniSupport.requestExitGame();
+    // A game that no longer turns its looper never finishes those callbacks; the window still has to close.
+    std::thread([]() {
+        std::this_thread::sleep_for(std::chrono::seconds(10));
+        Log::warn("Launcher", "The game did not quit within 10 s of the window close; exiting");
+        _Exit(0);
+    }).detach();
 }
 
 void WindowCallbacks::setFullscreen(bool isFs) {
