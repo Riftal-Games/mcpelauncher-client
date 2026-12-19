@@ -158,6 +158,7 @@ int main(int argc, char* argv[]) {
     argparser::arg<bool> webrtcdebug(p, "--webrtc-debug", "-drtc", "Enable webrtc debug logging");
     argparser::arg<int> windowWidth(p, "--width", "-ww", "Window width", 720);
     argparser::arg<int> windowHeight(p, "--height", "-wh", "Window height", 480);
+    argparser::arg<std::string> windowTitle(p, "--window-title", "-wt", "Window title", "Minecraft");
     argparser::arg<bool> disableFmod(p, "--disable-fmod", "-df", "Disables usage of the FMod audio library");
     argparser::arg<bool> forceEgl(p, "--force-opengles", "-fes", "Force creating an OpenGL ES surface instead of using the glcorepatch hack", !GLCorePatch::mustUseDesktopGL());
     argparser::arg<bool> texturePatch(p, "--texture-patch", "-tp", "Rewrite textures of the game for Minecraft 1.16.210 - 1.17.4X", false);
@@ -177,6 +178,7 @@ int main(int argc, char* argv[]) {
     options.sendUri = sendUri;
     options.windowWidth = windowWidth;
     options.windowHeight = windowHeight;
+    options.windowTitle = windowTitle;
     options.graphicsApi = forceEgl.get() ? GraphicsApi::OPENGL_ES2 : GraphicsApi::OPENGL;
     options.useStdinImport = stdinImpt;
     options.emulateTouch = emulateTouch;

@@ -11,5 +11,6 @@ struct LauncherOptions {
     GraphicsApi graphicsApi;
     std::string importFilePath;
     std::string sendUri;
+    std::string windowTitle;
 };
 extern LauncherOptions options;

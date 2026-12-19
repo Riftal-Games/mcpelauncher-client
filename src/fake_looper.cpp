@@ -82,7 +82,7 @@ void FakeLooper::initializeWindow() {
 #endif
 
     Log::info("Launcher", "Creating window");
-    associatedWindow = GameWindowManager::getManager()->createWindow("Minecraft",
+    associatedWindow = GameWindowManager::getManager()->createWindow(options.windowTitle,
                                                                      options.windowWidth, options.windowHeight, options.graphicsApi);
     FakeEGL::setupGLOverrides();
 }
