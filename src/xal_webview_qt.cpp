@@ -51,7 +51,7 @@ std::string XalWebViewQt::exec_get_stdout(std::string path, std::string title, s
         close(pipes[PIPE_STDOUT][PIPE_READ]);
         close(pipes[PIPE_STDERR][PIPE_READ]);
         int r = execv(argvc[0], (char**)argvc.data());
-        printf("Show: execv() error %i %s", r, strerror(errno));
+        dprintf(STDERR_FILENO, "Show: execv() error %i %s", r, strerror(errno));
         _exit(r);
     } else if(pid != -1) {
         close(pipes[PIPE_STDIN][PIPE_WRITE]);
@@ -101,12 +101,23 @@ std::string XalWebViewQt::exec_get_stdout(std::string path, std::string title, s
         close(pipes[PIPE_STDERR][PIPE_READ]);
 
         int status;
-        waitpid(pid, &status, 0);
-        status = WEXITSTATUS(status);
-        if(status == 0) {
+        pid_t waited;
+        while((waited = waitpid(pid, &status, 0)) < 0 && errno == EINTR) {
+        }
+        if(waited < 0) {
+            throw std::runtime_error(std::string("Waiting for the sign-in window to exit failed: ") + strerror(errno));
+        }
+        // stdout carries the sign-in result, which is a secret, so no error text includes it.
+        if(WIFSIGNALED(status)) {
+            throw std::runtime_error("Process was killed by signal=" + std::to_string(WTERMSIG(status)) + " stderr:`" + outputStdErr + "`");
+        }
+        if(!WIFEXITED(status)) {
+            throw std::runtime_error("Process did not exit normally stderr:`" + outputStdErr + "`");
+        }
+        if(WEXITSTATUS(status) == 0) {
             return outputStdOut;
         } else {
-            throw std::runtime_error("Process exited with status=" + std::to_string(status) + " stdout:`" + outputStdOut + "` stderr:`" + outputStdErr + "`");
+            throw std::runtime_error("Process exited with status=" + std::to_string(WEXITSTATUS(status)) + " stderr:`" + outputStdErr + "`");
         }
     } else {
         throw std::runtime_error("Fork failed");
@@ -129,10 +140,10 @@ std::string XalWebViewQt::show(std::string starturl, std::string endurlprefix) {
             if(iurl != std::string::npos) {
                 auto eurl = result.find_first_not_of(validUrlChars, iurl);
                 auto url = result.substr(iurl, eurl);
-                GameWindowManager::getManager()->getErrorHandler()->onError("XalWebViewQt", "The Launcher might failed to open the Xboxlive login Window successfully, please report if Minecraft tells you that sign in failed. Please look into the gamelog for more Information: Process returned stdout:`" + result + "`, but expected an url starting with:`" + endurlprefix + "`. Try returning `" + url + "` as endurl. We track this issue here https://github.com/minecraft-linux/mcpelauncher-manifest/issues/444");
+                GameWindowManager::getManager()->getErrorHandler()->onError("XalWebViewQt", "The Launcher might failed to open the Xboxlive login Window successfully, please report if Minecraft tells you that sign in failed. The sign-in window returned more than an url starting with:`" + endurlprefix + "`; the url found in its output is used.");
                 return url;
             }
-            throw std::runtime_error("Process returned stdout:`" + result + "`, but expected an url starting with:`" + endurlprefix + "`");
+            throw std::runtime_error("Process returned " + std::to_string(result.size()) + " bytes on stdout without an url starting with:`" + endurlprefix + "`");
         }
         return result;
     } catch(const std::exception& ex) {
