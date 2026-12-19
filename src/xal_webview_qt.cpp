@@ -9,6 +9,7 @@
 #include <cstring>
 #include <errno.h>
 #include <poll.h>
+#include <signal.h>
 #include <game_window_manager.h>
 #include "util.h"
 
@@ -73,7 +74,14 @@ std::string XalWebViewQt::exec_get_stdout(std::string path, std::string title, s
             if(poll(fds, 2, -1) < 0) {
                 if(errno == EINTR)
                     continue;
-                break;
+                int poll_errno = errno;
+                close(pipes[PIPE_STDOUT][PIPE_READ]);
+                close(pipes[PIPE_STDERR][PIPE_READ]);
+                // Nothing reads the helper any more, so it is stopped and reaped rather than left behind.
+                kill(pid, SIGTERM);
+                while(waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+                }
+                throw std::runtime_error(std::string("Waiting for the sign-in window's output failed: ") + strerror(poll_errno));
             }
             for(int i = 0; i < 2; i++) {
                 if(fds[i].fd < 0 || fds[i].revents == 0)
