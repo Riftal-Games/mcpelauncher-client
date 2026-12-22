@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <type_traits>
+#include <utility>
 
 #define __ANDROID__
 #include <EGL/egl.h>
@@ -27,25 +29,37 @@ static void *(*hostProcAddrFn)(const char *);
 static std::unordered_map<std::string, void *> hostProcOverrides;
 
 #if defined(__APPLE__) && defined(__aarch64__)
+// The GL functions whose stack arguments the game and macOS place differently, grouped by the types of those
+// arguments. Each takes eight 32-bit arguments before them.
 static constexpr const char *copyImageSubDataNames[] = {"glCopyImageSubData", "glCopyImageSubDataEXT", "glCopyImageSubDataOES"};
-static void *hostCopyImageSubData[std::size(copyImageSubDataNames)];
+static constexpr const char *blitFramebufferNames[] = {"glBlitFramebuffer", "glBlitFramebufferANGLE", "glBlitFramebufferNV"};
+static constexpr const char *texSubImage3DNames[] = {"glTexSubImage3D", "glTexSubImage3DOES", "glCompressedTexSubImage3D", "glCompressedTexSubImage3DOES"};
 
 // The game puts each argument after the eighth in its own 8-byte stack slot (AAPCS64); macOS packs them by size, so
-// the host would read the copy's size from the wrong place. 64-bit parameters give this function the game's layout.
-// Only the low half of a slot holds the value.
-template<size_t Name>
-static void glCopyImageSubData(unsigned int srcName, unsigned int srcTarget, int srcLevel, int srcX, int srcY, int srcZ, unsigned int dstName, unsigned int dstTarget,
-                               int64_t dstLevel, int64_t dstX, int64_t dstY, int64_t dstZ, int64_t width, int64_t height, int64_t depth) {
-    ((void (*)(unsigned int, unsigned int, int, int, int, int, unsigned int, unsigned int, int, int, int, int, int, int, int))hostCopyImageSubData[Name])(
-        srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, (int)dstLevel, (int)dstX, (int)dstY, (int)dstZ, (int)width, (int)height, (int)depth);
-}
+// the host would read all but the first from the wrong place. 64-bit parameters give this function the game's layout.
+// Only the low half of a slot holds a 32-bit value.
+template<typename T>
+using StackSlot = std::conditional_t<std::is_pointer_v<T>, T, int64_t>;
 
-// A name the host lacks gets no override, so the game still sees that it is missing.
-template<size_t Name>
-static void overrideCopyImageSubData() {
-    hostCopyImageSubData[Name] = hostProcAddrFn(copyImageSubDataNames[Name]);
-    if(hostCopyImageSubData[Name])
-        hostProcOverrides[copyImageSubDataNames[Name]] = (void *)glCopyImageSubData<Name>;
+template<const auto &Names, size_t Name, typename... Stack>
+struct StackArguments {
+    static inline void *host;
+
+    static void call(int a, int b, int c, int d, int e, int f, int g, int h, StackSlot<Stack>... stack) {
+        ((void (*)(int, int, int, int, int, int, int, int, Stack...))host)(a, b, c, d, e, f, g, h, (Stack)stack...);
+    }
+
+    // A name the host lacks gets no override, so the game still sees that it is missing.
+    static void install() {
+        host = hostProcAddrFn(Names[Name]);
+        if(host)
+            hostProcOverrides[Names[Name]] = (void *)call;
+    }
+};
+
+template<const auto &Names, typename... Stack, size_t... Name>
+static void overrideStackArguments(std::index_sequence<Name...>) {
+    (StackArguments<Names, Name, Stack...>::install(), ...);
 }
 #endif
 
@@ -234,9 +248,9 @@ void FakeEGL::setupGLOverrides() {
     // MESA 23.1 blackscreen Workaround End
     fake_egl::hostProcOverrides["glInvalidateFramebuffer"] = (void *)+[]() {};  // Stub for a NVIDIA bug
 #if defined(__APPLE__) && defined(__aarch64__)
-    fake_egl::overrideCopyImageSubData<0>();
-    fake_egl::overrideCopyImageSubData<1>();
-    fake_egl::overrideCopyImageSubData<2>();
+    fake_egl::overrideStackArguments<fake_egl::copyImageSubDataNames, int, int, int, int, int, int, int>(std::make_index_sequence<std::size(fake_egl::copyImageSubDataNames)>());
+    fake_egl::overrideStackArguments<fake_egl::blitFramebufferNames, unsigned int, unsigned int>(std::make_index_sequence<std::size(fake_egl::blitFramebufferNames)>());
+    fake_egl::overrideStackArguments<fake_egl::texSubImage3DNames, unsigned int, unsigned int, const void *>(std::make_index_sequence<std::size(fake_egl::texSubImage3DNames)>());
 #endif
     if(FakeEGL::enableTexturePatch) {
         // Minecraft Intel/Amd Texture Bug 1.16.210-1.17.2 and beyond
