@@ -2,6 +2,8 @@
 #include "gl_core_patch.h"
 #include "settings.h"
 #include "imgui_ui.h"
+#include <cstdint>
+#include <iterator>
 #include <map>
 
 #define __ANDROID__
@@ -23,6 +25,29 @@ namespace fake_egl {
 static thread_local EGLSurface currentDrawSurface;
 static void *(*hostProcAddrFn)(const char *);
 static std::unordered_map<std::string, void *> hostProcOverrides;
+
+#if defined(__APPLE__) && defined(__aarch64__)
+static constexpr const char *copyImageSubDataNames[] = {"glCopyImageSubData", "glCopyImageSubDataEXT", "glCopyImageSubDataOES"};
+static void *hostCopyImageSubData[std::size(copyImageSubDataNames)];
+
+// The game puts each argument after the eighth in its own 8-byte stack slot (AAPCS64); macOS packs them by size, so
+// the host would read the copy's size from the wrong place. 64-bit parameters give this function the game's layout.
+// Only the low half of a slot holds the value.
+template<size_t Name>
+static void glCopyImageSubData(unsigned int srcName, unsigned int srcTarget, int srcLevel, int srcX, int srcY, int srcZ, unsigned int dstName, unsigned int dstTarget,
+                               int64_t dstLevel, int64_t dstX, int64_t dstY, int64_t dstZ, int64_t width, int64_t height, int64_t depth) {
+    ((void (*)(unsigned int, unsigned int, int, int, int, int, unsigned int, unsigned int, int, int, int, int, int, int, int))hostCopyImageSubData[Name])(
+        srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, (int)dstLevel, (int)dstX, (int)dstY, (int)dstZ, (int)width, (int)height, (int)depth);
+}
+
+// A name the host lacks gets no override, so the game still sees that it is missing.
+template<size_t Name>
+static void overrideCopyImageSubData() {
+    hostCopyImageSubData[Name] = hostProcAddrFn(copyImageSubDataNames[Name]);
+    if(hostCopyImageSubData[Name])
+        hostProcOverrides[copyImageSubDataNames[Name]] = (void *)glCopyImageSubData<Name>;
+}
+#endif
 
 EGLBoolean eglInitialize(EGLDisplay display, EGLint *major, EGLint *minor) {
     if(major)
@@ -208,6 +233,11 @@ void FakeEGL::setupGLOverrides() {
     fake_egl::hostProcOverrides["glVertexAttribDivisorOES"] = nullptr;
     // MESA 23.1 blackscreen Workaround End
     fake_egl::hostProcOverrides["glInvalidateFramebuffer"] = (void *)+[]() {};  // Stub for a NVIDIA bug
+#if defined(__APPLE__) && defined(__aarch64__)
+    fake_egl::overrideCopyImageSubData<0>();
+    fake_egl::overrideCopyImageSubData<1>();
+    fake_egl::overrideCopyImageSubData<2>();
+#endif
     if(FakeEGL::enableTexturePatch) {
         // Minecraft Intel/Amd Texture Bug 1.16.210-1.17.2 and beyond
         // This patch reduces the visual glitch of blocks, does not work with high resolution textures
