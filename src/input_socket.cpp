@@ -99,6 +99,11 @@ std::unique_ptr<InputSocket> InputSocket::create(std::string const& path, std::s
         error = systemError("no socket");
         return nullptr;
     }
+#ifdef SO_NOSIGPIPE
+    // Connections inherit it. It cannot be set on one whose program has left before accept().
+    int on = 1;
+    setsockopt(result->listener, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
     // macOS has no other way to give a socket its mode at birth: fchmod fails on one, and chmod comes too late.
     auto oldMask = umask(S_IXUSR | S_IRWXG | S_IRWXO);
     int bound = ::bind(result->listener, (sockaddr*)&address, sizeof(address));
@@ -193,10 +198,6 @@ void InputSocket::acceptClients() {
         } else if(!closeOnExecAndNonBlocking(fd)) {
             ::close(fd);
         } else {
-#ifdef SO_NOSIGPIPE
-            int on = 1;
-            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
             if(connectionLog.passes())
                 Log::info(TAG, "A program connected");
             client = fd;

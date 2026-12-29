@@ -570,6 +570,22 @@ static void inItsOwnProcess(std::function<void()> test) {
     unlink((root + "/s").c_str());
 }
 
+static void aProgramMayLeaveBeforeItIsSeen() {
+    // Answering one that is gone must not end the client with SIGPIPE.
+    inItsOwnProcess([] {
+        Session s;
+        {
+            Client c(s.path);
+            c.send("state\nkey down w\n");
+        }
+        s.poll(3);
+        CHECK_EQ(s.game.take(), "");
+        Client next(s.path);
+        s.poll();
+        CHECK_EQ(s.ask(next, "state"), "ok size=1280x720 look=0 text=0 held=\n");
+    });
+}
+
 // Polls for a second as a game at 120 frames would, and returns the longest time that one poll took.
 static double pollForASecond(Session& s, std::function<void(int)> between) {
     double worst = 0;
@@ -717,7 +733,6 @@ static void theLogHasTheInputsButNotTheWords() {
 
 int main() {
     originalStdout = dup(1);
-    signal(SIGPIPE, SIG_IGN);
     const char* tmp = getenv("TMPDIR");
     std::string base = std::string(tmp != nullptr ? tmp : "/tmp") + "/ist.XXXXXX";
     if(mkdtemp(base.data()) == nullptr) {
@@ -757,6 +772,7 @@ int main() {
         TEST(aProgramThatDiesMidwayReleasesToo),
         TEST(aProgramMayStopSendingAndStillReadItsAnswers),
         TEST(anotherKindOfInputIsNotTalkedOver),
+        TEST(aProgramMayLeaveBeforeItIsSeen),
         TEST(aLineWithoutAnEndDoesNotHoldUpTheGame),
         TEST(aStreamOfBadLinesDoesNotHoldUpTheGame),
         TEST(aFloodOfConnectionsDoesNotHoldUpTheGame),
