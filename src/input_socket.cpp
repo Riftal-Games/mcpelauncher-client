@@ -54,6 +54,22 @@ static std::string checkFolder(std::string const& folder) {
     return error;
 }
 
+bool InputSocket::LogLimit::passes() {
+    auto now = std::chrono::steady_clock::now();
+    if(now - start >= std::chrono::seconds(1)) {
+        if(dropped > 0)
+            Log::warn(TAG, "%d more messages like the next one were left out", dropped);
+        start = now;
+        passed = dropped = 0;
+    }
+    if(passed < 10) {
+        passed++;
+        return true;
+    }
+    dropped++;
+    return false;
+}
+
 std::unique_ptr<InputSocket> InputSocket::create(std::string const& path, std::string& error, uid_t allowedPeer) {
     sockaddr_un address = {};
     address.sun_family = AF_UNIX;
@@ -160,17 +176,19 @@ void InputSocket::poll(InputTarget& target) {
 
 void InputSocket::acceptClients() {
     // The next program waits while the last one's inputs are being let go.
-    while(!ended) {
+    for(int i = 0; i < acceptsPerPoll && !ended; i++) {
         int fd = ::accept(listener, nullptr, nullptr);
         if(fd < 0)
             return;
         uid_t uid;
         gid_t gid;
         if(getpeereid(fd, &uid, &gid) != 0 || uid != allowedPeer) {
-            Log::warn(TAG, "Refused a program of another user");
+            if(connectionLog.passes())
+                Log::warn(TAG, "Refused a program of another user");
             ::close(fd);
         } else if(client >= 0) {
-            Log::warn(TAG, "Refused a second program");
+            if(connectionLog.passes())
+                Log::warn(TAG, "Refused a second program");
             ::close(fd);
         } else if(!closeOnExecAndNonBlocking(fd)) {
             ::close(fd);
@@ -179,7 +197,8 @@ void InputSocket::acceptClients() {
             int on = 1;
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
-            Log::info(TAG, "A program connected");
+            if(connectionLog.passes())
+                Log::info(TAG, "A program connected");
             client = fd;
         }
     }
@@ -188,7 +207,7 @@ void InputSocket::acceptClients() {
 void InputSocket::receive() {
     char buffer[4096];
     // What stays unread waits in the system's buffer, which stops a sender that is ahead of the game.
-    while(!ended && lines.size() < 256) {
+    for(int i = 0; i < readsPerPoll && !ended && lines.size() < 256; i++) {
         auto count = ::recv(client, buffer, sizeof(buffer), 0);
         if(count > 0)
             addBytes(buffer, (size_t)count);
@@ -239,7 +258,8 @@ void InputSocket::runLines(InputTarget& target) {
         const char* error = lines.front().tooLong ? "the line is longer than 1024 bytes" : InputCommand::parse(lines.front().text, command);
         std::string answer = "ok";
         if(error != nullptr) {
-            Log::warn(TAG, "Refused a line: %s", error);
+            if(lineLog.passes())
+                Log::warn(TAG, "Refused a line: %s", error);
         } else if(command.kind == InputCommand::Kind::State) {
             answer = stateAnswer(target);
         } else {
@@ -248,7 +268,7 @@ void InputSocket::runLines(InputTarget& target) {
             if(holds && changed.count(inputOf(command)))
                 return;
             error = target.takesInput() ? run(command, target) : "the game is taking another kind of input";
-            if(error != nullptr)
+            if(error != nullptr && lineLog.passes())
                 Log::warn(TAG, "Did not deliver a line: %s", error);
         }
         lines.pop_front();
@@ -260,7 +280,8 @@ void InputSocket::runLines(InputTarget& target) {
 void InputSocket::endClient(InputTarget& target) {
     if(!held.empty() && !target.takesInput())
         return;
-    Log::info(TAG, "The program disconnected");
+    if(connectionLog.passes())
+        Log::info(TAG, "The program disconnected");
     // The last one pressed goes first, so that a modifier outlasts the key it was held for.
     while(!held.empty())
         release(held.back().input, target);

@@ -77,6 +77,19 @@ private:
         std::chrono::steady_clock::time_point since;
     };
     static constexpr int buttonInput = 1024;
+    // A program can send and connect faster than the client reads and refuses, so each poll does only so much.
+    static constexpr int readsPerPoll = 16;
+    static constexpr int acceptsPerPoll = 4;
+
+    // Lets a few log lines through each second and counts the rest, so that a program cannot flood the log.
+    class LogLimit {
+        std::chrono::steady_clock::time_point start;
+        int passed = 0;
+        int dropped = 0;
+
+    public:
+        bool passes();
+    };
 
     std::string path;
     dev_t device = 0;
@@ -91,6 +104,9 @@ private:
     std::string partial;
     bool skipping = false;
     std::string unsent;
+
+    LogLimit connectionLog;
+    LogLimit lineLog;
 
     std::vector<Held> held;
     std::set<int> deviceHeld;

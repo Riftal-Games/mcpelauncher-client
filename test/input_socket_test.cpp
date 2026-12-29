@@ -2,6 +2,8 @@
 
 #include "../src/input_socket.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -15,6 +17,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <thread>
 #include <utility>
 #ifdef __APPLE__
 #include <sys/acl.h>
@@ -541,6 +544,126 @@ static void anotherKindOfInputIsNotTalkedOver() {
     CHECK_EQ(s.game.take(), "key 87 release mods 0");
 }
 
+// Runs a test in a process of its own, which can be ended when poll() never comes back.
+static void inItsOwnProcess(std::function<void()> test) {
+    pid_t child = fork();
+    if(child == 0) {
+        failures = 0;
+        test();
+        fflush(stdout);
+        _Exit(failures == 0 ? 0 : 1);
+    }
+    int status = 0;
+    int waits = 0;
+    while(waitpid(child, &status, WNOHANG) != child) {
+        usleep(10 * 1000);
+        if(++waits == 1000) {
+            dprintf(originalStdout, "  FAILED: not finished after 10 s\n");
+            kill(child, SIGKILL);
+        }
+    }
+    if(WIFEXITED(status) && WEXITSTATUS(status) == 0)
+        return;
+    failures++;
+    if(WIFSIGNALED(status) && waits < 1000)
+        dprintf(originalStdout, "  FAILED: ended by signal %d\n", WTERMSIG(status));
+    unlink((root + "/s").c_str());
+}
+
+// Polls for a second as a game at 120 frames would, and returns the longest time that one poll took.
+static double pollForASecond(Session& s, std::function<void(int)> between) {
+    double worst = 0;
+    for(int i = 0; i < 120; i++) {
+        auto start = std::chrono::steady_clock::now();
+        s.poll();
+        worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        between(i);
+        usleep(8 * 1000);
+    }
+    return worst;
+}
+
+static size_t logLines() {
+    auto log = logText();
+    return (size_t)std::count(log.begin(), log.end(), '\n');
+}
+
+static void anEndlessStreamDoesNotHoldUpTheGame(const char* what, std::string const& data, size_t mostLogLines) {
+    inItsOwnProcess([&] {
+        Session s;
+        Client c(s.path);
+        s.poll();
+        CHECK_EQ(s.ask(c, "key down w"), "ok\n");
+        s.game.take();
+        int size = 4 * 1024 * 1024;
+        setsockopt(c.fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
+        fcntl(c.fd, F_SETFL, 0);
+        std::atomic<bool> stop{false};
+        std::thread sender([&] {
+            while(!stop && ::send(c.fd, data.data(), data.size(), 0) > 0) {
+            }
+        });
+        std::thread reader([&] {
+            char buffer[4096];
+            while(!stop && recv(c.fd, buffer, sizeof(buffer), 0) > 0) {
+            }
+        });
+        usleep(50 * 1000);
+        double worst = pollForASecond(s, [](int) {});
+        CHECK(worst < 100);
+        dprintf(originalStdout, "  %s: the longest poll took %.2f ms\n", what, worst);
+        CHECK_EQ(s.game.take(), "");
+        CHECK(!s.socket->onDeviceKey(KeyCode::W, KeyAction::RELEASE));
+        stop = true;
+        shutdown(c.fd, SHUT_RDWR);
+        sender.join();
+        reader.join();
+        c.close();
+        // The system may still hold megabytes of the stream. A second of play is enough for them.
+        for(int i = 0; i < 120 && s.game.seen.empty(); i++)
+            s.poll();
+        CHECK_EQ(s.game.take(), "key 87 release mods 0");
+        CHECK(logLines() <= mostLogLines);
+    });
+}
+
+static void aLineWithoutAnEndDoesNotHoldUpTheGame() {
+    anEndlessStreamDoesNotHoldUpTheGame("a line without an end", std::string(64 * 1024, 'x'), 10);
+}
+
+static void aStreamOfBadLinesDoesNotHoldUpTheGame() {
+    anEndlessStreamDoesNotHoldUpTheGame("a stream of empty lines", std::string(64 * 1024, '\n'), 200);
+}
+
+static void aFloodOfConnectionsDoesNotHoldUpTheGame() {
+    inItsOwnProcess([] {
+        Session s;
+        Client c(s.path);
+        s.poll();
+        std::atomic<bool> stop{false};
+        std::vector<std::thread> threads;
+        for(int i = 0; i < 8; i++)
+            threads.emplace_back([&] {
+                while(!stop)
+                    Client flood(s.path);
+            });
+        usleep(50 * 1000);
+        int answered = 0;
+        double worst = pollForASecond(s, [&](int i) {
+            c.send(i % 2 == 0 ? "key down w\n" : "key up w\n");
+            answered += (int)c.receive().size() / 3;
+        });
+        stop = true;
+        for(auto&& thread : threads)
+            thread.join();
+        CHECK(worst < 100);
+        CHECK(answered >= 118);
+        dprintf(originalStdout, "  a flood of connections: the longest poll took %.2f ms, %d of 120 lines were answered meanwhile\n", worst, answered);
+        // One line for each key, and a few for the refusals.
+        CHECK(logLines() <= 120 + 40);
+    });
+}
+
 static void aKeyBelongsToWhoeverStillHoldsIt() {
     Session s;
     Client c(s.path);
@@ -634,6 +757,9 @@ int main() {
         TEST(aProgramThatDiesMidwayReleasesToo),
         TEST(aProgramMayStopSendingAndStillReadItsAnswers),
         TEST(anotherKindOfInputIsNotTalkedOver),
+        TEST(aLineWithoutAnEndDoesNotHoldUpTheGame),
+        TEST(aStreamOfBadLinesDoesNotHoldUpTheGame),
+        TEST(aFloodOfConnectionsDoesNotHoldUpTheGame),
         TEST(aKeyBelongsToWhoeverStillHoldsIt),
         TEST(theLogHasTheInputsButNotTheWords),
     };
