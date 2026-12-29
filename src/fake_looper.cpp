@@ -5,6 +5,7 @@
 #include "gl_core_patch.h"
 #include "core_patches.h"
 #include "fake_egl.h"
+#include "input_socket.h"
 #include "quit_signal.h"
 
 #include <sys/poll.h>
@@ -14,6 +15,36 @@
 #ifdef MCPELAUNCHER_ENABLE_ERROR_WINDOW
 #include <errorwindow.h>
 #endif
+
+namespace {
+
+// Hands the input socket's lines to the functions that the window's own events reach.
+class WindowInputTarget : public InputTarget {
+private:
+    GameWindow &window;
+    WindowCallbacks &callbacks;
+    TextInputHandler &textInput;
+
+public:
+    WindowInputTarget(GameWindow &window, WindowCallbacks &callbacks, TextInputHandler &textInput) : window(window), callbacks(callbacks), textInput(textInput) {}
+
+    State state() override {
+        State state;
+        window.getWindowSize(state.width, state.height);
+        state.look = callbacks.isCursorLocked();
+        state.text = textInput.isEnabled();
+        return state;
+    }
+    bool takesInput() override { return callbacks.takeMouseMode(); }
+    void key(KeyCode key, KeyAction action, int mods) override { callbacks.onKeyboard(key, action, mods); }
+    void text(std::string const &text) override { callbacks.onKeyboardText(text); }
+    void button(double x, double y, int button, MouseButtonAction action) override { callbacks.onMouseButton(x, y, button, action); }
+    void move(double x, double y) override { callbacks.onMousePosition(x, y); }
+    void turn(double dx, double dy) override { callbacks.onMouseRelativePosition(dx, dy); }
+    void scroll(double x, double y, double dx, double dy) override { callbacks.onMouseScroll(x, y, dx, dy); }
+};
+
+}  // namespace
 
 JniSupport *FakeLooper::jniSupport;
 thread_local std::unique_ptr<FakeLooper> FakeLooper::currentLooper;
@@ -95,6 +126,17 @@ void FakeLooper::prepare() {
                                 (AInputQueue *)(void *)&fakeInputQueue);
     associatedWindowCallbacks = std::make_shared<WindowCallbacks>(*associatedWindow, *jniSupport, fakeInputQueue);
     associatedWindowCallbacks->registerCallbacks();
+    if(auto socket = InputSocket::installed()) {
+        auto callbacks = associatedWindowCallbacks.get();
+        associatedWindow->setKeyboardCallback([socket, callbacks](KeyCode key, KeyAction action, int mods) {
+            if(socket->onDeviceKey(key, action))
+                callbacks->onKeyboard(key, action, mods);
+        });
+        associatedWindow->setMouseButtonCallback([socket, callbacks](double x, double y, int button, MouseButtonAction action) {
+            if(socket->onDeviceButton(button, action))
+                callbacks->onMouseButton(x, y, button, action);
+        });
+    }
 
     CorePatches::setGameWindow(associatedWindow);
     CorePatches::setGameWindowCallbacks(associatedWindowCallbacks);
@@ -172,6 +214,10 @@ int FakeLooper::pollAll(int timeoutMillis, int *outFd, int *outEvents, void **ou
         associatedWindow->pollEvents();
     }
     if(associatedWindowCallbacks != nullptr) {
+        if(auto socket = InputSocket::installed()) {
+            WindowInputTarget target(*associatedWindow, *associatedWindowCallbacks, jniSupport->getTextInputHandler());
+            socket->poll(target);
+        }
         associatedWindowCallbacks->markRequeueGamepadInput();
     }
     return hasCallback ? ALOOPER_POLL_CALLBACK : ALOOPER_POLL_TIMEOUT;

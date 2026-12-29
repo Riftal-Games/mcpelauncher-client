@@ -101,6 +101,12 @@ public:
 
     InputMode getInputMode();
 
+    // Whether the game has taken the pointer for mouse look.
+    bool isCursorLocked() const { return cursorLocked; }
+
+    // Switches to mouse and keyboard as an event of theirs would. False while another kind of device keeps its turn.
+    bool takeMouseMode() { return hasInputMode(InputMode::Mouse); }
+
     void onMouseButton(double x, double y, int btn, MouseButtonAction action);
     void onMousePosition(double x, double y);
     void onMouseRelativePosition(double x, double y);

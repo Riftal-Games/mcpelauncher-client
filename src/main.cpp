@@ -38,6 +38,7 @@
 #include "symbols.h"
 #include "core_patches.h"
 #include "thread_mover.h"
+#include "input_socket.h"
 #include "quit_signal.h"
 #include <FileUtil.h>
 #include <properties/property.h>
@@ -170,12 +171,21 @@ int main(int argc, char* argv[]) {
     argparser::arg<bool> emulateTouch(p, "--emulate-touch", "-et", "Emulate touch with mouse", false);
     argparser::arg<bool> showMenubar(p, "--menubar", "-mb", "Show the launcher's in-window menu bar (for developers)", false);
     argparser::arg<std::vector<std::string>> mods(p, "--mods", "-m", "Additional directories to load mods from split by ','");
+    argparser::arg<std::vector<std::string>> inputSocket(p, "--input-socket", "-is", "Create a Unix socket at this absolute path, through which a program of the same user can press keys and move the mouse");
 
     if(!p.parse(argc, (const char**)argv))
         return 1;
     if(printVersion) {
         printVersionInfo();
         return 0;
+    }
+    if(!inputSocket.get().empty()) {
+        std::string error = "the option is given twice";
+        if(inputSocket.get().size() > 1 || !InputSocket::install(inputSocket.get()[0], error)) {
+            Log::error("InputSocket", "Not starting the game, --input-socket cannot be used: %s", error.c_str());
+            return 1;
+        }
+        Log::info("InputSocket", "Taking input from the socket of --input-socket");
     }
     options.importFilePath = importFilePath;
     options.sendUri = sendUri;
@@ -734,6 +744,7 @@ Hardware	: Qualcomm Technologies, Inc MSM8998
 
     //    XboxLivePatches::workaroundShutdownFreeze(handle);
     XboxLiveHelper::getInstance().shutdown();
+    InputSocket::removeInstalled();
     // Workaround for XboxLive ShutdownFreeze
     _Exit(0);
     return 0;

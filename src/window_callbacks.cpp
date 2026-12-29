@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include "input_socket.h"
 #include "settings.h"
 #include "util.h"
 #ifdef USE_IMGUI
@@ -93,6 +94,7 @@ void WindowCallbacks::onClose() {
     std::thread([]() {
         std::this_thread::sleep_for(std::chrono::seconds(10));
         Log::warn("Launcher", "The game did not quit within 10 s of the window close; exiting");
+        InputSocket::removeInstalled();
         _Exit(0);
     }).detach();
 }
