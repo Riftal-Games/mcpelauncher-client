@@ -315,7 +315,7 @@ static void everyOrdinaryExitRemovesTheFile() {
     unlink(path.c_str());
 }
 
-static void withoutTheOptionThereIsNothing() {
+static void nothingIsInstalledUntilItIsAskedFor() {
     CHECK(InputSocket::installed() == nullptr);
     InputSocket::removeInstalled();
 }
@@ -377,9 +377,12 @@ static void menusTakeThePointer() {
     CHECK_EQ(s.game.take(), "button 1 press 10,20.5");
     CHECK_EQ(s.ask(c, "button up left 30 40"), "ok\n");
     CHECK_EQ(s.game.take(), "move 30,40; button 1 release 30,40");
-    CHECK_EQ(s.ask(c, "move 1281 5"), "err the point is outside the window\n");
+    CHECK_EQ(s.ask(c, "move 1280 5"), "err the point is outside the window\n");
+    CHECK_EQ(s.ask(c, "move 5 720"), "err the point is outside the window\n");
     CHECK_EQ(s.ask(c, "button down left -1 5"), "err the point is outside the window\n");
     CHECK_EQ(s.ask(c, "turn 5 5"), "err the game has not taken the pointer for mouse look, so it takes move\n");
+    CHECK_EQ(s.ask(c, "move 1279.5 719.5"), "ok\n");
+    CHECK_EQ(s.game.take(), "move 1279.5,719.5");
     s.game.now.look = true;
     CHECK_EQ(s.ask(c, "move 5 5"), "err the game has the pointer for mouse look, which takes turn\n");
     CHECK_EQ(s.game.take(), "");
@@ -755,7 +758,7 @@ int main() {
         TEST(anAccessListCountsToo),
 #endif
         TEST(theFileGoesWithTheSocketAndOnlyThen),
-        TEST(withoutTheOptionThereIsNothing),
+        TEST(nothingIsInstalledUntilItIsAskedFor),
         TEST(everyOrdinaryExitRemovesTheFile),
         TEST(theSocketIsNotPassedOnToOtherPrograms),
         TEST(anotherUsersProgramIsRefused),

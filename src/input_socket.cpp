@@ -297,7 +297,7 @@ void InputSocket::endClient(InputTarget& target) {
 
 const char* InputSocket::run(InputCommand const& command, InputTarget& target) {
     auto state = target.state();
-    if(command.hasPoint && (command.x < 0 || command.y < 0 || command.x > state.width || command.y > state.height))
+    if(command.hasPoint && (command.x < 0 || command.y < 0 || command.x >= state.width || command.y >= state.height))
         return "the point is outside the window";
     switch(command.kind) {
     case InputCommand::Kind::Key:
