@@ -99,5 +99,10 @@ if(USE_IMGUI AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../imgui" AND EXISTS 
     )
 endif()
 
+# Built and run by hand: ninja input-socket-test && mcpelauncher-client/input-socket-test
+add_executable(input-socket-test EXCLUDE_FROM_ALL test/input_socket_test.cpp src/input_command.cpp src/input_socket.cpp)
+target_include_directories(input-socket-test PRIVATE src $<TARGET_PROPERTY:gamewindow,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(input-socket-test logger)
+
 install(TARGETS mcpelauncher-client RUNTIME COMPONENT mcpelauncher-client DESTINATION bin)
 include(CPackSettings.cmake)
